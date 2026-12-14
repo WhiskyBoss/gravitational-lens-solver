@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>重力透鏡方程求解 Gravitational Lens Solver</title>
+<style>
+:root{--bg:#0b1020;--panel:#141b31;--panel2:#1a2340;--ink:#e8ecf8;--mut:#9aa7c7;--acc:#ffb454;--acc2:#5fd4ff;--good:#7ee2a8;--bad:#ff7a90;--line:#2a3560}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1100px 600px at 80% -10%,#1d2a55,var(--bg));color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:clamp(24px,4.5vw,38px);margin:6px 0 2px;letter-spacing:.02em}
+.sub{color:var(--mut);margin:0 0 16px}.sub b{color:var(--acc)}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:16px}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{font-size:16px;margin:0 0 10px;color:var(--acc2)}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+label output{float:right;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.seg{display:flex;gap:8px;margin:6px 0 2px}
+.seg button,.preset button{flex:1;background:#0e1530;color:var(--mut);border:1px solid var(--line);border-radius:9px;padding:8px 6px;cursor:pointer;font-size:14px}
+.seg button.on{background:var(--acc);color:#231300;border-color:var(--acc);font-weight:700}
+.preset{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.preset button{flex:1 1 30%}
+.preset button:hover,.seg button:hover{border-color:var(--acc)}
+canvas{width:100%;height:auto;display:block;background:#070c1c;border:1px solid var(--line);border-radius:12px;touch-action:none}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.kpi{background:#0e1530;border:1px solid var(--line);border-radius:11px;padding:10px}
+.kpi .v{font-size:20px;font-weight:700;color:var(--acc)}.kpi .k{font-size:12px;color:var(--mut)}
+.note{font-size:13px;color:var(--mut)}.note b{color:var(--ink)}
+.eq{font-family:Georgia,serif;background:#0e1530;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0;overflow-x:auto;white-space:nowrap}
+footer{margin-top:22px;color:var(--mut);font-size:12.5px;border-top:1px solid var(--line);padding-top:12px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🔭 重力透鏡方程求解</h1>
+<p class="sub"><b>Gravitational Lens Solver</b> — SIS / NFW 透鏡方程數值求根、臨界曲線與焦散線、像的多重性、放大率與時間延遲。點按右圖可直接移動光源位置。</p>
+
+<div class="grid">
+<section class="card">
+<h2>透鏡模型</h2>
+<div class="seg" id="model-seg">
+<button data-model="sis" class="on">SIS 等溫球</button>
+<button data-model="nfw">NFW 暗物質暈</button>
+</div>
+
+<div id="sis-controls">
+<label>速度瀰散 σ<sub>v</sub> <output id="o-sigma"></output></label>
+<input type="range" id="in-sigma" min="80" max="450" step="5" value="250">
+</div>
+<div id="nfw-controls" hidden>
+<label>特徵會聚 κ<sub>s</sub> = ρ<sub>s</sub>r<sub>s</sub>/Σ<sub>crit</sub> <output id="o-ks"></output></label>
+<input type="range" id="in-ks" min="0.02" max="0.60" step="0.01" value="0.18">
+<label>尺度半徑 θ<sub>s</sub> <output id="o-ts"></output></label>
+<input type="range" id="in-ts" min="2" max="40" step="1" value="12">
+</div>
+
+<label>透鏡紅移 z<sub>l</sub> <output id="o-zl"></output></label>
+<input type="range" id="in-zl" min="0.05" max="1.5" step="0.01" value="0.50">
+<label>光源紅移 z<sub>s</sub> <output id="o-zs"></output></label>
+<input type="range" id="in-zs" min="0.2" max="4" step="0.05" value="2.00">
+<label>光源偏移 |β|（角秒） <output id="o-beta"></output></label>
+<input type="range" id="in-beta" min="0" max="3" step="0.02" value="0.30">
+<label>光源方位角（度） <output id="o-ang"></output></label>
+<input type="range" id="in-ang" min="0" max="359" step="1" value="35">
+
+<div class="preset" id="presets">
+<button data-p="ring">愛因斯坦環 β=0</button>
+<button data-p="double">雙像類星體</button>
+<button data-p="cluster">星系團 NFW</button>
+<button data-p="single">單像（焦散外）</button>
+</div>
+
+<div class="eq">β = θ − α(θ)，&nbsp; μ<sup>−1</sup> = (1−α/θ)(1−dα/dθ)</div>
+<p class="note"><b>SIS：</b>α = θ<sub>E</sub>·θ̂，θ<sub>E</sub> = 4π(σ<sub>v</sub>/c)²·D<sub>ls</sub>/D<sub>s</sub>，像位置有解析解 θ = β ± θ<sub>E</sub>。
+<b>NFW：</b>用 Bartelmann (1996) 投影公式算 κ(x)、α(x) = 4κ<sub>s</sub>g(x)/x·θ<sub>s</sub>（x=θ/θ<sub>s</sub>），再以掃描＋二分法求根。
+距離採平坦 ΛCDM（H<sub>0</sub>=70、Ω<sub>m</sub>=0.3）數值積分。本頁為<b>教學模型</b>：圓對稱透鏡、薄透鏡近似，未含橢率、剪切與子結構。</p>
+</section>
+
+<section>
+<div class="card">
+<h2>透鏡平面（點按移動光源）</h2>
+<canvas id="cv" width="720" height="560"></canvas>
+<div class="legend">
+<span><span class="dot" style="background:#ffb454"></span>像（大小 ∝ √|μ|）</span>
+<span><span class="dot" style="background:#5fd4ff"></span>光源 β</span>
+<span><span class="dot" style="background:#7ee2a8"></span>切向臨界曲線</span>
+<span><span class="dot" style="background:#ff7a90"></span>徑向臨界曲線／焦散線</span>
+</div>
+<div class="kpis">
+<div class="kpi"><div class="v" id="k-thetae">–</div><div class="k">愛因斯坦半徑 θ<sub>E</sub>（角秒）</div></div>
+<div class="kpi"><div class="v" id="k-nimg">–</div><div class="k">像的數目</div></div>
+<div class="kpi"><div class="v" id="k-mutot">–</div><div class="k">總放大率 Σ|μ|</div></div>
+<div class="kpi"><div class="v" id="k-caustic">–</div><div class="k">徑向焦散半徑（角秒）</div></div>
+<div class="kpi"><div class="v" id="k-dt">–</div><div class="k">最大時間延遲（天）</div></div>
+</div>
+<table>
+<thead><tr><th>像</th><th>θ（角秒，沿 β 方向）</th><th>放大率 μ</th><th>奇偶性</th><th>Fermat 位勢 φ（角秒²）</th><th>相對延遲（天）</th></tr></thead>
+<tbody id="tbody"></tbody>
+</table>
+<p class="note" id="verdict"></p>
+</div>
+<div class="card" style="margin-top:16px">
+<h2>偏折剖面 α(θ) 與透鏡方程</h2>
+<canvas id="cv2" width="720" height="300"></canvas>
+<p class="note">藍線：α(θ)；灰線：θ−β。兩線交點即像位置（橘點）。SIS 的 α 在原點跳躍（奇異中心），故至多雙像；NFW 中心亦奇異（對數發散），焦散線內出現第三個中心像（奇數像定理）。</p>
+</div>
+</section>
+</div>
+
+<footer>免責聲明：本網站為非營利教育用途，內容為教學模型與近似計算（圓對稱薄透鏡、平坦 ΛCDM 距離），僅供學習與示意，不構成研究級透鏡建模結果。NFW 投影公式採 Bartelmann (1996) 解析式；時間延遲未含視線方向質量片簡併（mass-sheet degeneracy）修正。</footer>
+</div>
+
+<script>
+'use strict';
+var C_KMS=299792.458, ARCSEC=206264.80624709636;
+var COSMO={H0:70,Om:0.3};
+
+/* ---------- cosmology distances (flat LCDM, Simpson) ---------- */
+function Ez(z,cosmo){cosmo=cosmo||COSMO;return Math.sqrt(cosmo.Om*Math.pow(1+z,3)+(1-cosmo.Om));}
+function simpson(f,a,b,n){if(n%2)n++;var h=(b-a)/n,s=f(a)+f(b),i;
+  for(i=1;i<n;i++)s+=f(a+i*h)*(i%2?4:2);return s*h/3;}
+var _dcCache={};
+function comovingDistance(z,cosmo){cosmo=cosmo||COSMO;
+  var key=z+'|'+cosmo.H0+'|'+cosmo.Om;
+  if(_dcCache[key]!==undefined)return _dcCache[key];
+  var v=(C_KMS/cosmo.H0)*simpson(function(t){return 1/Ez(t,cosmo);},0,z,240);
+  _dcCache[key]=v;return v;} // Mpc
+function angularDiameterDistance(z,cosmo){return comovingDistance(z,cosmo)/(1+z);}
+function lensSourceDA(zl,zs,cosmo){ // flat: (Dc_s-Dc_l)/(1+zs)
+  return (comovingDistance(zs,cosmo)-comovingDistance(zl,cosmo))/(1+zs);}
+
+/* ---------- SIS ---------- */
+function thetaEFromRatio(sigmaKms,ratio){ // arcsec
+  return 4*Math.PI*Math.pow(sigmaKms/C_KMS,2)*ratio*ARCSEC;}
+function einsteinRadiusSIS(sigmaKms,zl,zs,cosmo){
+  var Ds=angularDiameterDistance(zs,cosmo),Dls=lensSourceDA(zl,zs,cosmo);
+  return thetaEFromRatio(sigmaKms,Dls/Ds);}
+function sisAlpha(theta,thetaE){return theta===0?0:thetaE*Math.sign(theta);}
+function sisImages(beta,thetaE){
+  if(beta===0)return[{theta:thetaE,mu:Infinity,ring:true}];
+  var out=[],t1=beta+thetaE,t2=beta-thetaE;
+  if(t1>0)out.push({theta:t1,mu:t1/beta});
+  if(t2<0)out.push({theta:t2,mu:t2/beta});
+  if(beta<0){ // mirror: redo with |beta| then flip signs (mu unchanged)
+    return sisImages(-beta,thetaE).map(function(im){return{theta:-im.theta,mu:im.mu};})
+      .sort(function(a,b){return b.theta-a.theta;});}
+  return out.sort(function(a,b){return b.theta-a.theta;});
+}
+
+/* ---------- NFW (Bartelmann 1996) ---------- */
+function nfwF(x){ // Sigma/(2 rho_s r_s)
+  if(x<=0)return Infinity;
+  if(x<0.005)return Math.log(2/x)-1; // small-x series (avoids cancellation)
+  if(Math.abs(x-1)<1e-6)return 1/3;
+  if(x<1){var s=Math.sqrt((1-x)/(1+x));
+    return (1-2/Math.sqrt(1-x*x)*Math.atanh(s))/(x*x-1);}
+  var s2=Math.sqrt((x-1)/(x+1));
+  return (1-2/Math.sqrt(x*x-1)*Math.atan(s2))/(x*x-1);}
+function nfwG(x){ // bracket in mean kappa: kbar = 4 ks g(x)/x^2
+  if(x<=0)return 0;
+  if(x<0.005)return 0.5*x*x*(Math.log(2/x)-0.5); // small-x series
+  if(Math.abs(x-1)<1e-6)return 1+Math.log(0.5);
+  if(x<1)return Math.log(x/2)+2/Math.sqrt(1-x*x)*Math.atanh(Math.sqrt((1-x)/(1+x)));
+  return Math.log(x/2)+2/Math.sqrt(x*x-1)*Math.atan(Math.sqrt((x-1)/(x+1)));}
+function nfwKappa(theta,ks,thetaS){return 2*ks*nfwF(Math.abs(theta)/thetaS);}
+function nfwMeanKappa(theta,ks,thetaS){var x=Math.abs(theta)/thetaS;
+  return x===0?Infinity:4*ks*nfwG(x)/(x*x);}
+function nfwAlpha(theta,ks,thetaS){var x=Math.abs(theta)/thetaS;
+  if(x===0)return 0;return Math.sign(theta)*thetaS*4*ks*nfwG(x)/x;}
+
+/* ---------- generic circular lens ---------- */
+function alphaOf(model,p,theta){
+  return model==='sis'?sisAlpha(theta,p.thetaE):nfwAlpha(theta,p.ks,p.thetaS);}
+function dAlpha(model,p,theta){
+  if(model==='sis')return 0;
+  if(theta===0)return Infinity;
+  return 2*nfwKappa(theta,p.ks,p.thetaS)-nfwMeanKappa(theta,p.ks,p.thetaS);}
+function magnification(model,p,theta){
+  if(theta===0)return Infinity;
+  var lt=1-alphaOf(model,p,theta)/theta;          // tangential eigenvalue
+  var lr=1-dAlpha(model,p,theta);                  // radial eigenvalue
+  return 1/(lt*lr);}
+function potential(model,p,theta){ // psi(theta), arcsec^2; d psi/d theta = alpha
+  var a=Math.abs(theta);
+  if(model==='sis')return p.thetaE*a;
+  return simpson(function(t){return nfwAlpha(t,p.ks,p.thetaS);},0,a,240);}
+function fermat(model,p,theta,beta){
+  return 0.5*Math.pow(theta-beta,2)-potential(model,p,theta);}
+
+/* root-finding: scan + bisection on f(theta)=theta-alpha(theta)-beta */
+function solveImages(model,p,beta,range){
+  range=range||Math.max(6,(p.thetaE||0)*4,(p.thetaS||0)*3);
+  if(model==='sis'&&beta===0)
+    return[{theta:p.thetaE,mu:Infinity,ring:true,fermat:fermat(model,p,p.thetaE,0)}];
+  var N=2400,roots=[],prevT=-range,prevF=prevT-alphaOf(model,p,prevT)-beta,i;
+  for(i=1;i<=N;i++){var t=-range+2*range*i/N;
+    if(Math.abs(t)<1e-9)t=1e-9;
+    var f=t-alphaOf(model,p,t)-beta;
+    if(f===0){roots.push(t);}
+    else if(isFinite(prevF)&&isFinite(f)&&prevF*f<0){
+      var lo=prevT,hi=t,flo=prevF,j;
+      for(j=0;j<80;j++){var mid=(lo+hi)/2,fm=mid-alphaOf(model,p,mid)-beta;
+        if(flo*fm<=0)hi=mid;else{lo=mid;flo=fm;}}
+      var root=(lo+hi)/2;
+      // reject the SIS sign-jump at theta=0 (not a true root)
+      if(Math.abs(root-alphaOf(model,p,root)-beta)<1e-6)roots.push(root);
+    }
+    prevT=t;prevF=f;}
+  // dedupe
+  roots=roots.filter(function(r,i){return i===0||Math.abs(r-roots[i-1])>1e-6;});
+  return roots.map(function(t){return{theta:t,mu:magnification(model,p,t),
+    fermat:fermat(model,p,t,beta)};}).sort(function(a,b){return b.theta-a.theta;});
+}
+
+/* critical curves: lambda_t=0 (tangential), lambda_r=0 (radial); theta>0 */
+var _ccCache={};
+function criticalCurves(model,p){
+  if(model==='sis')return{tangential:p.thetaE,radial:null};
+  var ckey=p.ks+'|'+p.thetaS;
+  if(_ccCache[ckey])return _ccCache[ckey];
+  function findRoot(fn){var N=1400,lo=1e-4,hi=Math.max(60,p.thetaS*8),prevT=lo,prevF=fn(lo),i;
+    for(i=1;i<=N;i++){var t=lo*Math.pow(hi/lo,i/N),f=fn(t);
+      if(isFinite(prevF)&&isFinite(f)&&prevF*f<0){var a=prevT,b=t,fa=prevF,j;
+        for(j=0;j<80;j++){var m=(a+b)/2,fm=fn(m);if(fa*fm<=0)b=m;else{a=m;fa=fm;}}
+        return (a+b)/2;}
+      prevT=t;prevF=f;}return null;}
+  var tang=findRoot(function(t){return 1-alphaOf(model,p,t)/t;});
+  var rad=findRoot(function(t){return 1-dAlpha(model,p,t);});
+  var out={tangential:tang,radial:rad};_ccCache[ckey]=out;return out;}
+function caustics(model,p){var cc=criticalCurves(model,p);
+  return{tangential:cc.tangential===null?null:Math.abs(cc.tangential-alphaOf(model,p,cc.tangential)),
+         radial:cc.radial===null?null:Math.abs(cc.radial-alphaOf(model,p,cc.radial))};}
+
+/* time delays: dt = (1+zl) Dl Ds/(c Dls) * dphi ; phi arcsec^2 -> rad^2, result days */
+function timeDelayPrefactorDays(zl,zs,cosmo){
+  var Dl=angularDiameterDistance(zl,cosmo),Ds=angularDiameterDistance(zs,cosmo),
+      Dls=lensSourceDA(zl,zs,cosmo),MpcKm=3.0856775814913673e19;
+  return (1+zl)*Dl*Ds/(C_KMS*Dls)*MpcKm/86400/Math.pow(ARCSEC,2);}
+function timeDelays(model,p,beta,zl,zs,cosmo){
+  var imgs=solveImages(model,p,beta),pre=timeDelayPrefactorDays(zl,zs,cosmo);
+  if(!imgs.length)return{images:imgs,prefactor:pre};
+  var minPhi=Math.min.apply(null,imgs.map(function(i){return i.fermat;}));
+  imgs.forEach(function(i){i.delayDays=(i.fermat-minPhi)*pre;});
+  return{images:imgs,prefactor:pre};}
+
+/* ---------- UI ---------- */
+var state={model:'sis',sigma:250,ks:0.18,thetaS:12,zl:0.5,zs:2,beta:0.3,ang:35};
+function params(){return state.model==='sis'
+  ?{thetaE:einsteinRadiusSIS(state.sigma,state.zl,state.zs)}
+  :{ks:state.ks,thetaS:state.thetaS};}
+function $(id){return document.getElementById(id);}
+function fmt(x,d){if(!isFinite(x))return '∞';return x.toFixed(d===undefined?3:d);}
+
+function draw(){
+  var p=params(),cc=criticalCurves(state.model,p),ca=caustics(state.model,p);
+  var td=timeDelays(state.model,p,state.beta,state.zl,state.zs),imgs=td.images;
+  var thetaE=state.model==='sis'?p.thetaE:cc.tangential;
+  $('k-thetae').textContent=thetaE?fmt(thetaE,3):'無';
+  $('k-nimg').textContent=state.beta===0&&state.model==='sis'?'環':imgs.length;
+  var muTot=imgs.reduce(function(s,i){return s+Math.abs(i.mu);},0);
+  $('k-mutot').textContent=fmt(muTot,2);
+  $('k-caustic').textContent=ca.radial===null?'0（點）':fmt(ca.radial,3);
+  var maxDt=imgs.length?Math.max.apply(null,imgs.map(function(i){return i.delayDays||0;})):0;
+  $('k-dt').textContent=fmt(maxDt,2);
+  $('tbody').innerHTML=imgs.map(function(im,i){
+    return '<tr><td>'+(im.ring?'愛因斯坦環':'像 '+(i+1))+'</td><td>'+fmt(im.theta)+'</td><td>'+
+      fmt(im.mu,2)+'</td><td>'+(im.ring?'—':(im.mu>0?'正（極小/極大）':'負（鞍點）'))+'</td><td>'+
+      fmt(im.fermat)+'</td><td>'+fmt(im.delayDays||0,2)+'</td></tr>';}).join('');
+  var inside=ca.radial!==null&&state.beta<ca.radial;
+  $('verdict').innerHTML=state.beta===0&&state.model==='sis'
+    ?'光源正對透鏡中心：像退化為半徑 θ<sub>E</sub> 的<b>愛因斯坦環</b>，形式放大率發散（有限光源大小會將其正則化）。'
+    :'光源位於徑向焦散線'+(state.model==='sis'?(state.beta<(p.thetaE)?'<b>內</b>（|β|&lt;θ<sub>E</sub>）：雙像':'<b>外</b>（|β|&gt;θ<sub>E</sub>）：單像')
+      :(inside?'<b>內</b>：三像（含中心像）':'<b>外</b>：單像'))+
+      '。延遲最短的像最先到達；延遲 ∝ Fermat 位勢差，可用於測量 H<sub>0</sub>（時間延遲宇宙學，教學示意）。';
+  drawPlane(p,cc,ca,imgs);drawProfile(p,imgs);
+}
+function drawPlane(p,cc,ca,imgs){
+  var cv=$('cv');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d');if(!ctx)return;
+  var W=cv.width,H=cv.height,cx=W/2,cy=H/2;
+  var extent=Math.max(3,(cc.tangential||1)*1.9,state.beta*1.6,
+    imgs.length?Math.max.apply(null,imgs.map(function(i){return Math.abs(i.theta);}))*1.25:0);
+  if(state.model==='nfw')extent=Math.max(extent,Math.min(state.thetaS*1.2,26));
+  var sc=Math.min(W,H)/2/extent;
+  ctx.clearRect(0,0,W,H);
+  // starfield (deterministic)
+  ctx.fillStyle='rgba(255,255,255,.5)';
+  for(var i=0;i<140;i++){var x=(i*197.3)%W,y=(i*311.7)%H;ctx.fillRect(x,y,i%5?1:2,i%5?1:2);}
+  ctx.strokeStyle='rgba(120,140,200,.25)';ctx.beginPath();
+  ctx.moveTo(0,cy);ctx.lineTo(W,cy);ctx.moveTo(cx,0);ctx.lineTo(cx,H);ctx.stroke();
+  function circle(r,color,dash){if(!r||r*sc>Math.max(W,H))return;
+    ctx.strokeStyle=color;ctx.lineWidth=1.6;ctx.setLineDash(dash||[]);
+    ctx.beginPath();ctx.arc(cx,cy,r*sc,0,2*Math.PI);ctx.stroke();ctx.setLineDash([]);}
+  circle(cc.tangential,'#7ee2a8');circle(cc.radial,'#ff7a90');
+  circle(ca.radial,'rgba(255,122,144,.75)',[5,5]);
+  // lens galaxy glow
+  var grd=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(26,(cc.tangential||1)*sc*0.55));
+  grd.addColorStop(0,'rgba(255,220,170,.95)');grd.addColorStop(0.35,'rgba(255,180,84,.45)');
+  grd.addColorStop(1,'rgba(255,180,84,0)');
+  ctx.fillStyle=grd;ctx.beginPath();ctx.arc(cx,cy,Math.max(26,(cc.tangential||1)*sc*0.55),0,2*Math.PI);ctx.fill();
+  var a=state.ang*Math.PI/180,ux=Math.cos(a),uy=-Math.sin(a);
+  // Einstein ring
+  if(state.beta===0&&state.model==='sis'){ctx.strokeStyle='#ffb454';ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(cx,cy,p.thetaE*sc,0,2*Math.PI);ctx.stroke();}
+  imgs.forEach(function(im){if(im.ring)return;
+    var x=cx+im.theta*sc*ux,y=cy+im.theta*sc*uy;
+    var r=5+7*Math.sqrt(Math.min(Math.abs(im.mu),25))/5;
+    ctx.fillStyle='#ffb454';ctx.shadowColor='#ffb454';ctx.shadowBlur=14;
+    ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();ctx.shadowBlur=0;});
+  // source
+  var sx=cx+state.beta*sc*ux,sy=cy+state.beta*sc*uy;
+  ctx.fillStyle='#5fd4ff';ctx.beginPath();ctx.arc(sx,sy,5,0,2*Math.PI);ctx.fill();
+  ctx.strokeStyle='#5fd4ff';ctx.beginPath();ctx.arc(sx,sy,10,0,2*Math.PI);ctx.stroke();
+  ctx.fillStyle='#9aa7c7';ctx.font='13px system-ui';
+  ctx.fillText('視野 ±'+extent.toFixed(1)+' 角秒',12,H-12);
+  ctx.fillText('透鏡星系',cx+10,cy-10);
+  cv._extent=extent;cv._sc=sc;
+}
+function drawProfile(p,imgs){
+  var cv=$('cv2');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d');if(!ctx)return;
+  var W=cv.width,H=cv.height,pad=44;
+  var xmax=Math.max(3,(p.thetaE||0)*3,state.beta*2);
+  if(state.model==='nfw')xmax=Math.max(xmax,Math.min(state.thetaS*2.2,40));
+  var ymax=xmax;
+  function X(t){return pad+(t+xmax)/(2*xmax)*(W-2*pad);}
+  function Y(v){return H-pad-(v+ymax)/(2*ymax)*(H-2*pad);}
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='rgba(120,140,200,.35)';ctx.beginPath();
+  ctx.moveTo(X(-xmax),Y(0));ctx.lineTo(X(xmax),Y(0));
+  ctx.moveTo(X(0),Y(-ymax));ctx.lineTo(X(0),Y(ymax));ctx.stroke();
+  ctx.strokeStyle='#8a94b8';ctx.lineWidth=1.4;ctx.beginPath(); // theta-beta
+  ctx.moveTo(X(-xmax),Y(-xmax-state.beta));ctx.lineTo(X(xmax),Y(xmax-state.beta));ctx.stroke();
+  ctx.strokeStyle='#5fd4ff';ctx.lineWidth=2.2;ctx.beginPath();var started=false;
+  for(var i=0;i<=600;i++){var t=-xmax+2*xmax*i/600;if(Math.abs(t)<xmax/600)continue;
+    var v=alphaOf(state.model,p,t);
+    if(!started||Math.abs(t)<xmax/300){ctx.moveTo(X(t),Y(v));started=true;}
+    else ctx.lineTo(X(t),Y(v));}
+  ctx.stroke();
+  imgs.forEach(function(im){if(im.ring)return;
+    ctx.fillStyle='#ffb454';ctx.beginPath();
+    ctx.arc(X(im.theta),Y(alphaOf(state.model,p,im.theta)),6,0,2*Math.PI);ctx.fill();});
+  ctx.fillStyle='#9aa7c7';ctx.font='13px system-ui';
+  ctx.fillText('θ（角秒）',W-90,H-14);ctx.fillText('α(θ) 與 θ−β',pad,20);
+}
+function syncLabels(){
+  $('o-sigma').textContent=state.sigma+' km/s';
+  $('o-ks').textContent=state.ks.toFixed(2);
+  $('o-ts').textContent=state.thetaS+' 角秒';
+  $('o-zl').textContent=state.zl.toFixed(2);
+  $('o-zs').textContent=state.zs.toFixed(2);
+  $('o-beta').textContent=state.beta.toFixed(2);
+  $('o-ang').textContent=state.ang+'°';
+}
+function bind(id,key,parse){$(id).addEventListener('input',function(e){
+  state[key]=parse(e.target.value);
+  if(state.zs<=state.zl+0.05){state.zs=state.zl+0.05;$('in-zs').value=state.zs;}
+  syncLabels();draw();});}
+bind('in-sigma','sigma',Number);bind('in-ks','ks',Number);bind('in-ts','thetaS',Number);
+bind('in-zl','zl',Number);bind('in-zs','zs',Number);
+bind('in-beta','beta',Number);bind('in-ang','ang',Number);
+function setModel(m){state.model=m;
+  document.querySelectorAll('#model-seg button').forEach(function(b){
+    b.classList.toggle('on',b.dataset.model===m);});
+  $('sis-controls').hidden=m!=='sis';$('nfw-controls').hidden=m!=='nfw';
+  syncLabels();draw();}
+document.querySelectorAll('#model-seg button').forEach(function(b){
+  b.addEventListener('click',function(){setModel(b.dataset.model);});});
+function applyPreset(name){
+  if(name==='ring'){Object.assign(state,{model:'sis',sigma:250,zl:0.5,zs:2,beta:0,ang:35});}
+  if(name==='double'){Object.assign(state,{model:'sis',sigma:280,zl:0.6,zs:2.5,beta:0.35,ang:20});}
+  if(name==='cluster'){Object.assign(state,{model:'nfw',ks:0.22,thetaS:18,zl:0.4,zs:3,beta:2.2,ang:50});}
+  if(name==='single'){Object.assign(state,{model:'sis',sigma:200,zl:0.5,zs:1.5,beta:2.4,ang:35});}
+  $('in-sigma').value=state.sigma;$('in-ks').value=state.ks;$('in-ts').value=state.thetaS;
+  $('in-zl').value=state.zl;$('in-zs').value=state.zs;
+  $('in-beta').value=state.beta;$('in-ang').value=state.ang;
+  setModel(state.model);}
+document.querySelectorAll('#presets button').forEach(function(b){
+  b.addEventListener('click',function(){applyPreset(b.dataset.p);});});
+$('cv').addEventListener('pointerdown',function(e){
+  var cv=$('cv'),r=cv.getBoundingClientRect();if(!cv._sc)return;
+  var x=(e.clientX-r.left)*(cv.width/r.width)-cv.width/2;
+  var y=(e.clientY-r.top)*(cv.height/r.height)-cv.height/2;
+  state.beta=Math.min(3,Math.hypot(x,y)/cv._sc);
+  state.ang=Math.round((Math.atan2(-y,x)*180/Math.PI+360)%360);
+  $('in-beta').value=state.beta;$('in-ang').value=state.ang;
+  syncLabels();draw();});
+syncLabels();draw();
+
+window.__app={C_KMS:C_KMS,ARCSEC:ARCSEC,COSMO:COSMO,Ez:Ez,simpson:simpson,
+  comovingDistance:comovingDistance,angularDiameterDistance:angularDiameterDistance,
+  lensSourceDA:lensSourceDA,thetaEFromRatio:thetaEFromRatio,
+  einsteinRadiusSIS:einsteinRadiusSIS,sisAlpha:sisAlpha,sisImages:sisImages,
+  nfwF:nfwF,nfwG:nfwG,nfwKappa:nfwKappa,nfwMeanKappa:nfwMeanKappa,nfwAlpha:nfwAlpha,
+  alphaOf:alphaOf,dAlpha:dAlpha,magnification:magnification,potential:potential,
+  fermat:fermat,solveImages:solveImages,criticalCurves:criticalCurves,caustics:caustics,
+  timeDelayPrefactorDays:timeDelayPrefactorDays,timeDelays:timeDelays,
+  getState:function(){return state;},applyPreset:applyPreset,setModel:setModel,draw:draw};
+</script>
+</body>
+</html>
